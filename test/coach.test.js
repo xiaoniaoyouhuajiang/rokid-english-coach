@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { asrHints, compareWords, dueCards, gradeCard, maskPassage, pagesOf, saveCard } from '../lib/learning.js';
+import { asrHints, compareWords, dueCards, formatWait, gradeCard, maskPassage, nextDueCard, pagesOf, saveCard } from '../lib/learning.js';
 import { EXAMPLES, normalizePassage, PASSAGES, SAMPLE_COACH, TOPICS, pickTopic } from '../lib/materials.js';
 import { askCoach, parseReply } from '../lib/model.js';
 import page from '../lib/page.js';
@@ -240,6 +240,78 @@ test('paste, persist, practise and remove a private passage', (t) => {
   ui.back();
   ui.act('removePassage');
   assert.equal(runPage().personalPassages.length, 0);
+});
+test('vocab review keeps scene context, preserves focus on compare toggle, shows schedule, and supports early practice', (t) => {
+  const values = new Map();
+  const spoken = [];
+  const beforeStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const beforeSynth = Object.getOwnPropertyDescriptor(globalThis, 'speechSynthesis');
+  const beforeUtter = Object.getOwnPropertyDescriptor(globalThis, 'SpeechSynthesisUtterance');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: (key) => values.get(key) || null,
+    setItem: (key, value) => values.set(key, value),
+  } });
+  Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { configurable: true, value: class { constructor(text) { this.text = text; } } });
+  Object.defineProperty(globalThis, 'speechSynthesis', { configurable: true, value: { speak: (u) => spoken.push(u.text) } });
+  t.after(() => {
+    if (beforeStorage) Object.defineProperty(globalThis, 'localStorage', beforeStorage);
+    else delete globalThis.localStorage;
+    if (beforeSynth) Object.defineProperty(globalThis, 'speechSynthesis', beforeSynth);
+    else delete globalThis.speechSynthesis;
+    if (beforeUtter) Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', beforeUtter);
+    else delete globalThis.SpeechSynthesisUtterance;
+  });
+
+  assert.equal(formatWait(30000), 'under 1 min');
+  assert.equal(formatWait(10 * 60000), '10 min');
+  assert.equal(formatWait(59 * 60000 + 30000), '1 hr');
+  assert.equal(formatWait(2 * 3600000), '2 hr');
+  assert.equal(formatWait(86400000 - 2000), '1 day');
+  assert.equal(formatWait(86400000), '1 day');
+  assert.equal(formatWait(7 * 86400000), '7 days');
+
+  const ui = runPage();
+  ui.act('review');
+  assert.match(ui.data.kicker, /2 DUE/);
+  ui.act('reveal');
+  assert.equal(ui.data.title, 'Answer');
+  assert.match(ui.data.body, /be interested in/);
+  assert.match(ui.data.body, /I am interested in photography\./);
+  assert.match(ui.data.body, /Scene: Talking about your hobbies\./);
+
+  ui.act('readCard');
+  assert.equal(spoken.at(-1), SAMPLE_COACH.example);
+
+  ui.act('reviewDetails');
+  assert.equal(ui.data.title, 'Compare expressions');
+  assert.equal(ui.selected, 2);
+  ui.act('readCard');
+  assert.equal(spoken.at(-1), SAMPLE_COACH.contrast);
+
+  ui.back();
+  assert.equal(ui.data.title, 'Answer');
+
+  ui.act('remember');
+  assert.match(ui.data.kicker, /1 DUE/);
+  assert.equal(ui.data.status, 'Next review in 1 day.');
+
+  ui.act('reveal');
+  ui.act('again');
+  assert.equal(ui.data.kicker, 'ALL CAUGHT UP');
+  assert.match(ui.data.body, /2 saved expressions\. Next review in 10 min\./);
+  assert.ok(ui.actions.some(({ id }) => id === 'reviewEarly'));
+  assert.equal(nextDueCard(ui.cards)?.term, 'on the way');
+
+  ui.act('reviewEarly');
+  assert.match(ui.data.kicker, /2 LEFT/);
+  assert.match(ui.data.body, /Offering to run an errand/);
+  ui.act('reveal');
+  ui.act('remember');
+  assert.match(ui.data.kicker, /1 LEFT/);
+  ui.act('reveal');
+  ui.act('remember');
+  assert.equal(ui.data.kicker, 'ALL CAUGHT UP');
+  assert.match(ui.data.status, /Next review in 3 days\./);
 });
 
 test('topic part filter, temple focus preservation, and recite type prompt work cleanly', () => {

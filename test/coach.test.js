@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { asrHints, compareWords, dueCards, gradeCard, maskPassage, pagesOf, saveCard } from '../lib/learning.js';
-import { EXAMPLES, PASSAGES, SAMPLE_COACH, TOPICS, pickTopic } from '../lib/materials.js';
+import { EXAMPLES, normalizePassage, PASSAGES, SAMPLE_COACH, TOPICS, pickTopic } from '../lib/materials.js';
 import { askCoach, parseReply } from '../lib/model.js';
 import page from '../lib/page.js';
 
@@ -59,7 +59,12 @@ test('built-in topics and passages are usable without AI', () => {
   assert.equal(TOPICS.length, 108);
   assert.equal(new Set(TOPICS.map((topic) => topic.text)).size, 108);
   assert.notEqual(pickTopic(TOPICS[0], () => 0), TOPICS[0]);
-  assert.ok(PASSAGES.every(({ text, entry }) => text.length <= 220 && entry.contrast));
+  assert.equal(pickTopic(null, () => 0, 2).part, 2);
+  assert.ok(PASSAGES.every((passage) => {
+    const normalized = normalizePassage(passage);
+    return normalized.text.length <= 220 && normalized.cue
+      && (!passage.entry || (passage.entry.term && passage.entry.example && passage.entry.scene && passage.entry.contrast));
+  }));
 });
 
 test('model validates structured replies and uses previous turn with native Rokid API', async (t) => {
@@ -201,4 +206,46 @@ test('paste, persist, practise and remove a private passage', (t) => {
   ui.back();
   ui.act('removePassage');
   assert.equal(runPage().personalPassages.length, 0);
+});
+
+test('topic part filter, temple focus preservation, and recite type prompt work cleanly', () => {
+  const ui = runPage();
+  ui.act('topic');
+  assert.equal(ui.selected, 0);
+  ui.act('topicNext');
+  assert.equal(ui.selected, 1);
+  ui.act('topicPart');
+  assert.equal(ui.selected, 2);
+  assert.equal(ui.topic.part, 1);
+  ui.act('topicPart');
+  assert.equal(ui.topic.part, 2);
+  ui.act('useTopic');
+  assert.equal(ui.data.kicker, 'IELTS STYLE · PART 2');
+
+  ui.act('library');
+  assert.equal(ui.selected, 0);
+  ui.act('nextPassage');
+  assert.equal(ui.selected, 1);
+  ui.act('usePassage');
+  ui.act('savePractice');
+  assert.match(ui.data.status, /Saved “feel at home”/);
+  ui.act('startRecall');
+  const masked = ui.data.body;
+  ui.act('type');
+  assert.equal(ui.data.body, masked);
+});
+
+test('README template passage without entry normalizes multiline text and provides default cue', () => {
+  const imported = normalizePassage({
+    title: 'VOA Lesson 2',
+    style: 'VOA Learning English · Level 1',
+    text: `
+      Hello! I am Anna.
+      Welcome to my new apartment in Washington, D.C.
+    `,
+    sourceUrl: 'https://learningenglish.voanews.com/a/lets-learn-english-lesson-two/3166702.html',
+  });
+  assert.equal(imported.text, 'Hello! I am Anna. Welcome to my new apartment in Washington, D.C.');
+  assert.ok(imported.cue.length > 0);
+  assert.equal(imported.entry, undefined);
 });

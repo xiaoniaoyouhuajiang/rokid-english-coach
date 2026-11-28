@@ -1,8 +1,12 @@
 {
+  "agentName": "English Coach",
+  "agentDesc": "Voice-first English practice with correction, repetition, and recall.",
   "pages": [
     "pages/index/index"
   ],
   "window": {
-    "navigationBarTitleText": "rokid-english-coach"
-  }
+    "navigationBarTitleText": "English Coach",
+    "navigationStyle": "custom"
+  },
+  "permissions": ["RECORD_AUDIO"]
 }

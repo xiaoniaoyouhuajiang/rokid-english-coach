@@ -1,0 +1,187 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { asrHints, compareWords, dueCards, gradeCard, maskPassage, pagesOf, saveCard } from '../lib/learning.js';
+import { EXAMPLES, PASSAGES, SAMPLE_COACH, TOPICS, pickTopic } from '../lib/materials.js';
+import { askCoach, parseReply } from '../lib/model.js';
+import page from '../lib/page.js';
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+function runPage() {
+  const instance = { ...page, data: { ...page.data }, setData(data) { Object.assign(this.data, data); } };
+  instance.onLoad();
+  return instance;
+}
+
+test('word alignment isolates deletions, substitutions and insertions', () => {
+  const result = compareWords("I’m really into photography lately.", "I'm into pottery lately today.");
+  assert.deepEqual(result.tokens, [
+    { word: "i'm", matched: true }, { word: 'really', matched: false },
+    { word: 'into', matched: true }, { word: 'photography', matched: false }, { word: 'lately', matched: true },
+  ]);
+  assert.deepEqual(result.extras, ['today']);
+  assert.equal(result.score, 40);
+  assert.equal(compareWords('Hello!', 'hello').score, 100);
+});
+
+test('review schedules distinct scenes without resetting existing progress', () => {
+  const now = 1000;
+  const first = saveCard([], SAMPLE_COACH, now)[0];
+  assert.equal(dueCards([first], now).length, 1);
+  const next = gradeCard(first, true, now);
+  assert.equal(next.due, now + 86400000);
+  assert.equal(dueCards([next], now).length, 0);
+  const edited = saveCard([next], { ...SAMPLE_COACH, example: 'I am interested in art.' }, now);
+  assert.equal(edited[0].box, 1);
+  assert.equal(saveCard(edited, { ...SAMPLE_COACH, scene: 'An interview.' }, now).length, 2);
+  assert.equal(gradeCard(next, false, now).due, now + 600000);
+});
+
+test('coaching biases saved vocabulary but recall does not feed the answer into ASR', () => {
+  const cards = saveCard([], SAMPLE_COACH);
+  assert.deepEqual(asrHints(cards, 'My previous reply.', '', 'en-US'),
+    { phrases: ['be interested in'], context: 'My previous reply.' });
+  assert.deepEqual(asrHints(cards, 'My previous reply.', 'recite this', 'en-US'),
+    { phrases: [], context: '' });
+  assert.deepEqual(asrHints(cards, 'Earlier turn.', '', 'zh-CN'), { phrases: [], context: 'Earlier turn.' });
+});
+
+test('recall masks progressively, and long Chinese transcripts split without data loss', () => {
+  assert.equal(maskPassage('One two three.', 1), 'One ___ three.');
+  assert.equal(maskPassage('One two three.', 2), 'O… t… t….');
+  const original = '顺路'.repeat(100);
+  const pages = pagesOf(original, 170);
+  assert.ok(pages.every((part) => part.length <= 85));
+  assert.equal(pages.join(''), original);
+});
+
+test('built-in topics and passages are usable without AI', () => {
+  assert.equal(TOPICS.length, 108);
+  assert.equal(new Set(TOPICS.map((topic) => topic.text)).size, 108);
+  assert.notEqual(pickTopic(TOPICS[0], () => 0), TOPICS[0]);
+  assert.ok(PASSAGES.every(({ text, entry }) => text.length <= 220 && entry.contrast));
+});
+
+test('model validates structured replies and uses previous turn with native Rokid API', async (t) => {
+  assert.throws(() => parseReply('coach', '{"example":"This is incomplete."}'));
+  let prompt;
+  let destroyed = false;
+  const before = globalThis.LanguageModel;
+  t.after(() => { globalThis.LanguageModel = before; });
+  globalThis.LanguageModel = {
+    availability: async () => 'available',
+    create: async ({ initialPrompts }) => {
+      assert.equal(initialPrompts[0].role, 'system');
+      return {
+        prompt: async (input) => { prompt = JSON.parse(input); return JSON.stringify(SAMPLE_COACH); },
+        destroy() { destroyed = true; },
+      };
+    },
+  };
+  const answer = await askCoach('coach', 'I enjoy photos.', { context: 'Previous words' }, 'Photography').result;
+  assert.equal(answer.source, 'Rokid AI');
+  assert.equal(answer.reply.example, SAMPLE_COACH.example);
+  assert.equal(prompt.previous.context, 'Previous words');
+  assert.equal(prompt.topic, 'Photography');
+  assert.equal(destroyed, true);
+});
+
+test('guided coach checks transcript, saves, and completes two repeat attempts', async () => {
+  const ui = runPage();
+  ui.act('coach');
+  ui.act('demo');
+  assert.equal(ui.screen, 'confirm');
+  assert.equal(ui.data.body, EXAMPLES.coach);
+  ui.back();
+  assert.equal(ui.screen, 'input');
+  ui.act('demo');
+  ui.act('accept');
+  await tick();
+  assert.equal(ui.data.body, SAMPLE_COACH.example);
+  ui.act('saveReply');
+  assert.match(ui.data.status, /Saved/);
+  ui.act('repeat');
+  ui.capture('I am interesting in photography.');
+  ui.act('accept');
+  assert.match(ui.data.body, /\[interested\]/);
+  assert.ok(!ui.actions.some(({ id }) => id === 'finishPractice'));
+  ui.act('retryPractice');
+  ui.capture(SAMPLE_COACH.example);
+  ui.act('accept');
+  assert.equal(ui.data.title, '100% transcript match');
+  ui.act('finishPractice');
+  assert.equal(ui.screen, 'reply');
+});
+
+test('guided expansion can be recalled with blanks and with initials', async () => {
+  const ui = runPage();
+  ui.act('expand');
+  ui.act('demo');
+  ui.act('accept');
+  await tick();
+  assert.equal(ui.data.body, PASSAGES[0].text);
+  ui.act('startRecall');
+  assert.match(ui.data.body, /___/);
+  ui.capture('I started taking photos.');
+  ui.act('accept');
+  assert.match(ui.data.body, /Rebuild the idea/);
+  ui.act('nextRecall');
+  assert.match(ui.data.body, /I…/);
+  ui.capture(PASSAGES[0].text);
+  ui.act('accept');
+  ui.act('finishPractice');
+  assert.equal(ui.screen, 'input');
+});
+
+test('browse topic, brainstorm synonyms and review a saved expression', async () => {
+  const ui = runPage();
+  ui.act('topic');
+  const chosen = ui.data.body;
+  ui.act('useTopic');
+  assert.equal(ui.data.body, chosen);
+  ui.act('home');
+  ui.act('words');
+  ui.act('demo');
+  ui.act('accept');
+  await tick();
+  for (let i = 0; i < 3; i++) ui.act('replyNext');
+  assert.match(ui.data.body, /route.*time/);
+  ui.act('home');
+  ui.act('review');
+  assert.match(ui.data.kicker, /2 DUE/);
+  ui.act('reveal');
+  ui.act('reviewDetails');
+  assert.equal(ui.data.title, 'Compare expressions');
+  ui.act('remember');
+  assert.match(ui.data.kicker, /1 DUE/);
+});
+
+test('paste, persist, practise and remove a private passage', (t) => {
+  const values = new Map();
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: (key) => values.get(key) || null,
+    setItem: (key, value) => values.set(key, value),
+  } });
+  t.after(() => {
+    if (before) Object.defineProperty(globalThis, 'localStorage', before);
+    else delete globalThis.localStorage;
+  });
+  const ui = runPage();
+  ui.act('library');
+  ui.act('addPassage');
+  ui.setDraft({ detail: { value: 'This is too short.' } });
+  ui.act('savePassage');
+  assert.match(ui.data.status, /at least five words/);
+  ui.setDraft({ detail: { value: 'I take a short walk.\n I look for something new on each street.' } });
+  ui.act('savePassage');
+  assert.equal(ui.data.title, 'My passage');
+  assert.match(ui.data.status, /Saved on this device/);
+  assert.equal(runPage().personalPassages.length, 1);
+  ui.act('usePassage');
+  ui.act('startRecall');
+  assert.match(ui.data.body, /___/);
+  ui.back();
+  ui.act('removePassage');
+  assert.equal(runPage().personalPassages.length, 0);
+});

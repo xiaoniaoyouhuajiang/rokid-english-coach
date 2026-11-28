@@ -1,7 +1,11 @@
 {
   "name": "rokid-english-coach",
   "version": "1.0.0",
-  "description": "A JSUI Agent project",
+  "description": "A voice-first English coach for Rokid Glasses",
+  "private": true,
+  "type": "module",
   "main": "app.js",
-  "dependencies": {}
+  "scripts": {
+    "test": "node --test"
+  }
 }

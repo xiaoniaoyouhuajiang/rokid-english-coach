@@ -120,17 +120,67 @@ test('guided expansion can be recalled with blanks and with initials', async () 
   ui.act('accept');
   await tick();
   assert.equal(ui.data.body, PASSAGES[0].text);
+  ui.act('savePractice');
+  assert.match(ui.data.status, /Saved/);
+  assert.ok(ui.cards.some((card) => card.term === PASSAGES[0].entry.term));
   ui.act('startRecall');
   assert.match(ui.data.body, /___/);
+  ui.act('type');
+  assert.match(ui.data.body, /___/);
+  assert.match(ui.data.kicker, /STAGE 1 OF 2/);
   ui.capture('I started taking photos.');
   ui.act('accept');
   assert.match(ui.data.body, /Rebuild the idea/);
+  assert.match(ui.data.body, /\(\+\d+ more\)/);
+  assert.equal(ui.selected, 0);
+  assert.ok(ui.actions.some(({ id }) => id === 'resetRecall'));
+  assert.ok(ui.actions.some(({ id }) => id === 'readPractice'));
   ui.act('nextRecall');
   assert.match(ui.data.body, /I…/);
+  ui.back();
+  assert.equal(ui.screen, 'practice');
+  assert.equal(ui.practice.level, 0);
+  assert.equal(ui.actions[0].label, 'Resume stage 2');
+  ui.act('startRecall');
+  assert.equal(ui.practice.level, 2);
+  assert.match(ui.data.body, /I…/);
   ui.capture(PASSAGES[0].text);
+  assert.ok(!ui.actions.some(({ id }) => id === 'moreTranscript'));
   ui.act('accept');
+  assert.equal(ui.selected, 1);
+  assert.equal(ui.actions[1].id, 'finishPractice');
   ui.act('finishPractice');
   assert.equal(ui.screen, 'input');
+});
+
+test('recitation keeps masked passage visible while listening and backs out cleanly', async (t) => {
+  const beforeSpeech = globalThis.SpeechRecognition;
+  t.after(() => { globalThis.SpeechRecognition = beforeSpeech; });
+  globalThis.SpeechRecognition = class {
+    start() {}
+    stop() {}
+    abort() {}
+  };
+  const ui = runPage();
+  ui.act('expand');
+  ui.act('demo');
+  ui.act('accept');
+  await tick();
+  ui.act('startRecall');
+  ui.act('voice');
+  await tick();
+  assert.equal(ui.screen, 'listen');
+  assert.match(ui.data.body, /___/);
+  assert.match(ui.data.status, /Listening/);
+  ui.back();
+  assert.equal(ui.screen, 'practice');
+  assert.equal(ui.practice.level, 1);
+  ui.back();
+  assert.equal(ui.screen, 'practice');
+  assert.equal(ui.practice.level, 0);
+  ui.back();
+  assert.equal(ui.screen, 'input');
+  assert.equal(ui.mode, 'expand');
 });
 
 test('browse topic, brainstorm synonyms and review a saved expression', async () => {

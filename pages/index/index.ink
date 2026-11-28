@@ -80,10 +80,9 @@ export default { ...coachPage };
   width: 100%;
   height: 34px;
   color: #40ff5e;
-  border: 1px solid #40ff5ea8;
-  border-radius: 4px;
+  border: 0px solid transparent;
   margin-top: 10px;
-  padding: 1px 6px;
+  padding: 0;
   font-size: 18px;
 }
 .controls {

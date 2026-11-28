@@ -101,16 +101,32 @@ test('guided coach checks transcript, saves, and completes two repeat attempts',
   ui.act('saveReply');
   assert.match(ui.data.status, /Saved/);
   ui.act('repeat');
-  ui.capture('I am interesting in photography.');
+  ui.act('type');
+  assert.equal(ui.data.body, SAMPLE_COACH.example);
+  ui.onKeyUp({ code: 'Backspace', preventDefault() {} });
+  assert.equal(ui.screen, 'type');
+  ui.setDraft({ detail: { value: 'I am interesting in photography.' } });
+  ui.onKeyUp({ code: 'Enter', preventDefault() {} });
+  assert.equal(ui.screen, 'confirm');
   ui.act('accept');
+  assert.match(ui.data.kicker, /ATTEMPT 1 \/ 2–3.*\[WORD\] = CHECK/);
   assert.match(ui.data.body, /\[interested\]/);
   assert.ok(!ui.actions.some(({ id }) => id === 'finishPractice'));
   ui.act('retryPractice');
   ui.capture(SAMPLE_COACH.example);
   ui.act('accept');
   assert.equal(ui.data.title, '100% transcript match');
+  assert.match(ui.data.kicker, /ATTEMPT 2 \/ 2–3.*ALL WORDS MATCHED/);
   ui.act('finishPractice');
   assert.equal(ui.screen, 'reply');
+  for (let i = 0; i < 4; i++) ui.act('replyNext');
+  assert.equal(ui.actions[0].id, 'repeat');
+  ui.back();
+  assert.equal(ui.screen, 'reply');
+  assert.equal(ui.replyPage, 3);
+  for (let i = 0; i < 4; i++) ui.back();
+  assert.equal(ui.screen, 'input');
+  assert.ok(ui.previous);
 });
 
 test('guided expansion can be recalled with blanks and with initials', async () => {

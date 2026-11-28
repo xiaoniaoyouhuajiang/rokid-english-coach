@@ -176,7 +176,7 @@ test('paste, persist, practise and remove a private passage', (t) => {
   ui.setDraft({ detail: { value: 'I take a short walk.\n I look for something new on each street.' } });
   ui.act('savePassage');
   assert.equal(ui.data.title, 'My passage');
-  assert.equal(ui.data.displayBody.replace(/\n/g, ' '), ui.data.body);
+  assert.equal(ui.data.displayLines.map(({ text }) => text).join(' '), ui.data.body);
   assert.match(ui.data.status, /Saved on this device/);
   assert.equal(runPage().personalPassages.length, 1);
   ui.act('usePassage');

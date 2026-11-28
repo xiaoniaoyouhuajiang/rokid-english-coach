@@ -18,7 +18,7 @@ export default { ...coachPage };
       <text class="title">{{ title }}</text>
     </view>
     <view class="main">
-      <text class="{{ compact ? 'message compact' : 'message' }}">{{ displayBody }}</text>
+      <text class="{{ compact ? 'message compact' : 'message' }}" ink:for="{{ displayLines }}" ink:key="id">{{ item.text }}</text>
       <input ink:if="{{ typing }}" class="entry" value="{{ draft }}" placeholder="{{ placeholder }}" maxLength="420" bindinput="setDraft" />
     </view>
     <view class="controls">

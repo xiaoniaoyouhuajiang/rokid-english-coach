@@ -18,7 +18,7 @@ export default { ...coachPage };
       <text class="title">{{ title }}</text>
     </view>
     <view class="main">
-      <text class="message">{{ body }}</text>
+      <text class="{{ compact ? 'message compact' : 'message' }}">{{ displayBody }}</text>
       <input ink:if="{{ typing }}" class="entry" value="{{ draft }}" placeholder="{{ placeholder }}" maxLength="420" bindinput="setDraft" />
     </view>
     <view class="controls">
@@ -70,6 +70,10 @@ export default { ...coachPage };
   color: #40ff5ee8;
   font-size: 21px;
   line-height: 26px;
+}
+.message.compact {
+  font-size: 19px;
+  line-height: 22px;
 }
 .entry {
   box-sizing: border-box;

@@ -6,7 +6,7 @@
 
 1. 解压源码，进入包含 `app.json` 的目录，安装 Node.js 20 或以上版本。
 2. 运行 `npx -y -p @yodaos-pkg/aix-cli aix preview .`；如果下载的是 AIX，改为 `npx -y -p @yodaos-pkg/aix-cli aix preview ./rokid-english-coach.aix`。
-3. 打开命令输出的网址。选择 **Coach chat → Guided example → Confirm**，看到纠正后选择 **Repeat sentence → Type**。输入 `I am interesting in photography.` 再点 **Check text → Confirm**，可看到 `[interested]` 被标出。练完两遍可以结束，也可以再练第三遍。
+3. 打开命令输出的网址。选择 **Coach chat → Guided example → Confirm**，看到纠正后选择 **Repeat sentence → Type**。输入 `i am interesting in photography.` 再点 **Check text → Confirm**，可看到 `[interested]` 被标出。练完两遍可以结束，也可以再练第三遍。
 
 **Guided example** 是明确标记的内置示例，不会调用云服务。**Topic inspiration**、**Passage library**、**Vocab review** 也不依赖大模型；可通过 **Type** 手动输入跟读/背诵尝试。模拟器可能不提供真实语音识别、英语播报或 Rokid 模型；输入任意句子做生成仍需要 Rokid 模型可用。
 
@@ -23,9 +23,20 @@
 
 ### 使用省心英语里的素材
 
-选择适合练习的小段：VOA 慢速适合跟读，口语宝典适合练固定搭配，演讲中结构清楚的一小段适合背诵。如果你有权使用某段文本，可以在有键盘的模拟器里点 **Passage library → Paste my text**，粘贴一段（至少 5 个英文单词，最多 220 个字符），点 **Add to library → Practise passage**。粘贴内容只存当前设备或模拟器的本地存储，不会打包或同步到眼镜。应用不连接、不抓取省心英语，也不会导入其中的音频或整本教材。
+选择适合练习的小段：VOA 慢速适合跟读，口语宝典适合练固定搭配，演讲中结构清楚的一小段适合背诵。有权使用的短文可在有键盘的模拟器里点 **Passage library → Add my text** 输入（至少 5 个英文单词，最多 220 个字符），再点 **Add to library → Practise passage**。AIX CLI 模拟器的输入框不支持系统粘贴快捷键，输入时建议使用小写；想直接粘贴，请用下方的源码模板。应用内添加的内容只存当前设备或模拟器的本地存储，不会打包或同步到眼镜。应用不连接、不抓取省心英语，也不会导入其中的音频或整本教材。
 
-要把允许使用的自备文本随项目装到眼镜，可在 [`lib/materials.js`](lib/materials.js) 的 `PASSAGES` 添加一条：填写 `title`、`style`、`text`（建议 25–36 个单词、最多 220 个字符）及 `cue`（按逻辑拆成 2–3 步）。可选的 `entry` 填 `term`、`example`、`scene`、`contrast`；保存后重新打包，仅在有权分享时分发打包后的文本。
+要把允许使用的自备文本随项目装到眼镜，可把下面这块复制到 [`lib/materials.js`](lib/materials.js) 的 `PASSAGES` 数组内，替换 `text` 两个反引号之间的内容（建议 25–36 个单词、最多 220 个字符）。保存后重新预览或打包，仅在有权分享时分发打包后的文本。
+
+```js
+{
+  title: 'My practice text',
+  style: 'Personal excerpt',
+  text: `I take a short walk after lunch. It helps me clear my mind before I go back to work.`,
+  cue: 'Recall the habit first, then the reason.',
+},
+```
+
+如要从这一段收藏词汇，可再添加与其他短文相同的 `entry`，填 `term`、`example`、`scene`、`contrast`。可以把出处写在 `sourceUrl` 里，方便回看。
 
 内置两段直接节选自 Voice of America 发布的课程：[Level 1 · Lesson 1: Welcome!](https://learningenglish.voanews.com/a/lets-learn-english-lesson-one/3111026.html)（省略说话者标签）和 [Level 2 · Lesson 1: Budget Cuts](https://learningenglish.voanews.com/a/lets-learn-english-level-2-lesson1/3960391.html)（Professor Bot 台词）。根据 [VOA 版权声明](https://learningenglish.voanews.com/p/6021.html)，仅由 VOA 自行制作的材料属于公有领域，网站中的第三方授权内容不适用。
 

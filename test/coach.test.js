@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { asrHints, compareWords, dueCards, formatWait, gradeCard, maskPassage, nextDueCard, pagesOf, saveCard } from '../lib/learning.js';
-import { EXAMPLES, normalizePassage, PASSAGES, SAMPLE_COACH, TOPICS, pickTopic } from '../lib/materials.js';
+import { EXAMPLES, normalizePassage, PASSAGES, SAMPLE_COACH, SAMPLE_WORDS, SAMPLE_WORDS_FOLLOWUP, TOPICS, pickTopic } from '../lib/materials.js';
 import { askCoach, parseReply } from '../lib/model.js';
 import page from '../lib/page.js';
 
@@ -257,6 +257,7 @@ test('paste, persist, practise and remove a private passage', (t) => {
   ui.act('removePassage');
   assert.equal(runPage().personalPassages.length, 0);
 });
+
 test('vocab review keeps scene context, preserves focus on compare toggle, shows schedule, and supports early practice', (t) => {
   const values = new Map();
   const spoken = [];
@@ -370,4 +371,45 @@ test('README template passage without entry normalizes multiline text and provid
   assert.equal(imported.text, 'Hello! I am Anna. Welcome to my new apartment in Washington, D.C.');
   assert.ok(imported.cue.length > 0);
   assert.equal(imported.entry, undefined);
+});
+
+test('word brainstorm shows expression first, keeps follow-up context, and steps back cleanly', async () => {
+  assert.deepEqual(parseReply('words', JSON.stringify(SAMPLE_WORDS_FOLLOWUP.reply)), SAMPLE_WORDS_FOLLOWUP.reply);
+  const ui = runPage();
+  ui.act('words');
+  ui.act('demo');
+  ui.act('accept');
+  await tick();
+  assert.equal(ui.data.title, 'Expression');
+  assert.equal(ui.data.body, SAMPLE_WORDS.term + '\n' + SAMPLE_WORDS.example);
+  assert.match(ui.previous.context, /on the way/);
+  for (let i = 0; i < 4; i++) ui.act('replyNext');
+  assert.equal(ui.data.title, 'Keep talking');
+  assert.equal(ui.actions[ui.selected].id, 'continue');
+  ui.back();
+  assert.equal(ui.replyPage, 3);
+  ui.act('continue');
+  assert.equal(ui.screen, 'input');
+  assert.equal(ui.data.body, SAMPLE_WORDS.followUp);
+  assert.match(ui.data.kicker, /ON THE WAY/);
+  assert.equal(ui.actions[0].id, 'voiceEn');
+  assert.equal(ui.actions[1].id, 'voice');
+  assert.ok(ui.actions.some(({ id }) => id === 'demoFollowUp'));
+  ui.act('type');
+  assert.equal(ui.data.body, SAMPLE_WORDS.followUp);
+  ui.back();
+  assert.equal(ui.screen, 'input');
+  ui.act('demoFollowUp');
+  ui.act('accept');
+  await tick();
+  assert.equal(ui.data.body, SAMPLE_WORDS_FOLLOWUP.reply.term + '\n' + SAMPLE_WORDS_FOLLOWUP.reply.example);
+  ui.act('replyNext');
+  ui.back();
+  assert.equal(ui.replyPage, 0);
+  ui.back();
+  assert.equal(ui.screen, 'input');
+  assert.equal(ui.data.body, SAMPLE_WORDS_FOLLOWUP.reply.followUp);
+  assert.ok(ui.actions.some(({ id }) => id === 'home'));
+  ui.back();
+  assert.equal(ui.screen, 'home');
 });

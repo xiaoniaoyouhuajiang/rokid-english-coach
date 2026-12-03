@@ -68,7 +68,7 @@ test('built-in topics and passages are usable without AI', () => {
 });
 
 test('model validates structured replies and uses previous turn with native Rokid API', async (t) => {
-  assert.throws(() => parseReply('coach', '{"example":"This is incomplete."}'));
+  assert.throws(() => parseReply('help', '{"example":"This is incomplete."}'));
   let prompt;
   let destroyed = false;
   const before = globalThis.LanguageModel;
@@ -83,55 +83,29 @@ test('model validates structured replies and uses previous turn with native Roki
       };
     },
   };
-  const answer = await askCoach('coach', 'I enjoy photos.', { context: 'Previous words' }, 'Photography').result;
+  const answer = await askCoach('help', 'be interested in', { context: 'Previous words' }, 'Photography',
+    false, { passage: 'I am interested in photography.' }).result;
   assert.equal(answer.source, 'Rokid AI');
   assert.equal(answer.reply.example, SAMPLE_COACH.example);
   assert.equal(prompt.previous.context, 'Previous words');
   assert.equal(prompt.topic, 'Photography');
+  assert.equal(prompt.context.passage, SAMPLE_COACH.example);
   assert.equal(destroyed, true);
 });
 
-test('guided coach checks transcript, saves, and completes two repeat attempts', async () => {
+test('Home defaults to Expand + recite and uses voice-only confirmation', () => {
   const ui = runPage();
-  ui.act('coach');
-  ui.act('demo');
-  assert.equal(ui.screen, 'confirm');
-  assert.equal(ui.data.body, EXAMPLES.coach);
-  ui.back();
-  assert.equal(ui.screen, 'input');
-  ui.act('demo');
-  ui.act('accept');
-  await tick();
-  assert.equal(ui.data.body, SAMPLE_COACH.example);
-  ui.act('saveReply');
-  assert.match(ui.data.status, /Saved/);
-  ui.act('repeat');
-  ui.act('type');
-  assert.equal(ui.data.body, SAMPLE_COACH.example);
-  ui.onKeyUp({ code: 'Backspace', preventDefault() {} });
-  assert.equal(ui.screen, 'type');
-  ui.setDraft({ detail: { value: 'I am interesting in photography.' } });
+  assert.equal(ui.actions[ui.selected].id, 'expand');
+  assert.equal(ui.actions[1].label, 'Vocab review · 2 due');
+  assert.ok(!ui.actions.some(({ id }) => id === 'coach'));
   ui.onKeyUp({ code: 'Enter', preventDefault() {} });
+  ui.act('demo');
   assert.equal(ui.screen, 'confirm');
-  ui.act('accept');
-  assert.match(ui.data.kicker, /ATTEMPT 1 \/ 2–3.*\[WORD\] = CHECK/);
-  assert.match(ui.data.body, /\[interested\]/);
-  assert.ok(!ui.actions.some(({ id }) => id === 'finishPractice'));
-  ui.act('retryPractice');
-  ui.capture(SAMPLE_COACH.example);
-  ui.act('accept');
-  assert.equal(ui.data.title, '100% transcript match');
-  assert.match(ui.data.kicker, /ATTEMPT 2 \/ 2–3.*ALL WORDS MATCHED/);
-  ui.act('finishPractice');
-  assert.equal(ui.screen, 'reply');
-  for (let i = 0; i < 4; i++) ui.act('replyNext');
-  assert.equal(ui.actions[0].id, 'repeat');
+  assert.equal(ui.data.body, EXAMPLES.expand);
+  assert.deepEqual(ui.actions.map(({ id }) => id), ['accept', 'voice', 'discard']);
   ui.back();
-  assert.equal(ui.screen, 'reply');
-  assert.equal(ui.replyPage, 3);
-  for (let i = 0; i < 4; i++) ui.back();
   assert.equal(ui.screen, 'input');
-  assert.ok(ui.previous);
+  assert.deepEqual(ui.actions.map(({ id }) => id), ['voice', 'demo', 'home']);
 });
 
 test('guided expansion can be recalled with blanks and with initials', async () => {
@@ -142,20 +116,19 @@ test('guided expansion can be recalled with blanks and with initials', async () 
   await tick();
   assert.equal(ui.data.body, PASSAGES[0].text);
   ui.act('savePractice');
-  assert.match(ui.data.status, /Saved/);
+  assert.equal(ui.data.title, 'Expression saved');
   assert.ok(ui.cards.some((card) => card.term === PASSAGES[0].entry.term));
+  ui.back();
   ui.act('startRecall');
   assert.match(ui.data.body, /___/);
-  ui.act('type');
-  assert.match(ui.data.body, /___/);
   assert.match(ui.data.kicker, /STAGE 1 OF 2/);
-  ui.capture('I started taking photos.');
+  ui.act('demoRecall');
   ui.act('accept');
   assert.match(ui.data.body, /Rebuild the idea/);
   assert.match(ui.data.body, /\(\+\d+ more\)/);
   assert.equal(ui.selected, 0);
   assert.ok(ui.actions.some(({ id }) => id === 'resetRecall'));
-  assert.ok(ui.actions.some(({ id }) => id === 'readPractice'));
+  assert.ok(ui.actions.some(({ id }) => id === 'askPhrase'));
   ui.act('nextRecall');
   assert.match(ui.data.body, /I…/);
   ui.back();
@@ -165,7 +138,7 @@ test('guided expansion can be recalled with blanks and with initials', async () 
   ui.act('startRecall');
   assert.equal(ui.practice.level, 2);
   assert.match(ui.data.body, /I…/);
-  ui.capture(PASSAGES[0].text);
+  ui.act('demoRecall');
   assert.ok(!ui.actions.some(({ id }) => id === 'moreTranscript'));
   ui.act('accept');
   assert.equal(ui.selected, 1);
@@ -227,8 +200,11 @@ test('browse topic, brainstorm synonyms and review a saved expression', async ()
   assert.match(ui.data.kicker, /1 DUE/);
 });
 
-test('paste, persist, practise and remove a private passage', (t) => {
-  const values = new Map();
+test('previously saved personal passages can still be practised and removed', (t) => {
+  const values = new Map([['english-coach.v1.passages', JSON.stringify([{
+    title: 'My passage', style: 'Personal excerpt',
+    text: 'I take a short walk.\n I look for something new on each street.',
+  }])]]);
   const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
     getItem: (key) => values.get(key) || null,
@@ -240,19 +216,14 @@ test('paste, persist, practise and remove a private passage', (t) => {
   });
   const ui = runPage();
   ui.act('library');
-  ui.act('addPassage');
-  ui.setDraft({ detail: { value: 'This is too short.' } });
-  ui.act('savePassage');
-  assert.match(ui.data.status, /at least five words/);
-  ui.setDraft({ detail: { value: 'I take a short walk.\n I look for something new on each street.' } });
-  ui.act('savePassage');
+  for (const _ of PASSAGES) ui.act('nextPassage');
   assert.equal(ui.data.title, 'My passage');
   assert.equal(ui.data.displayLines.map(({ text }) => text).join(' '), ui.data.body);
-  assert.match(ui.data.status, /Saved on this device/);
   assert.equal(runPage().personalPassages.length, 1);
   ui.act('usePassage');
   ui.act('startRecall');
   assert.match(ui.data.body, /___/);
+  ui.back();
   ui.back();
   ui.act('removePassage');
   assert.equal(runPage().personalPassages.length, 0);
@@ -331,7 +302,7 @@ test('vocab review keeps scene context, preserves focus on compare toggle, shows
   assert.match(ui.data.status, /Next review in 3 days\./);
 });
 
-test('topic part filter, temple focus preservation, and recite type prompt work cleanly', () => {
+test('topic part filter, temple focus preservation, and library passage help work cleanly', () => {
   const ui = runPage();
   ui.act('topic');
   assert.equal(ui.selected, 0);
@@ -351,10 +322,13 @@ test('topic part filter, temple focus preservation, and recite type prompt work 
   assert.equal(ui.selected, 1);
   ui.act('usePassage');
   ui.act('savePractice');
-  assert.match(ui.data.status, /Saved “feel at home”/);
+  assert.match(ui.data.body, /feel at home/);
+  ui.back();
   ui.act('startRecall');
   const masked = ui.data.body;
-  ui.act('type');
+  ui.act('askPhrase');
+  assert.equal(ui.help.context, PASSAGES[1].text);
+  ui.back();
   assert.equal(ui.data.body, masked);
 });
 
@@ -395,9 +369,6 @@ test('word brainstorm shows expression first, keeps follow-up context, and steps
   assert.equal(ui.actions[0].id, 'voiceEn');
   assert.equal(ui.actions[1].id, 'voice');
   assert.ok(ui.actions.some(({ id }) => id === 'demoFollowUp'));
-  ui.act('type');
-  assert.equal(ui.data.body, SAMPLE_WORDS.followUp);
-  ui.back();
   assert.equal(ui.screen, 'input');
   ui.act('demoFollowUp');
   ui.act('accept');
@@ -412,4 +383,141 @@ test('word brainstorm shows expression first, keeps follow-up context, and steps
   assert.ok(ui.actions.some(({ id }) => id === 'home'));
   ui.back();
   assert.equal(ui.screen, 'home');
+});
+
+function mockModel(t, reply) {
+  const prompts = [];
+  const before = globalThis.LanguageModel;
+  t.after(() => { globalThis.LanguageModel = before; });
+  globalThis.LanguageModel = {
+    availability: async () => 'available',
+    create: async () => ({
+      prompt: async (input) => {
+        prompts.push(JSON.parse(input));
+        return JSON.stringify(reply);
+      },
+      destroy() {},
+    }),
+  };
+  return prompts;
+}
+
+test('contextual help explains the phrase, saves it, and resumes the exact recall state', async (t) => {
+  const prompts = mockModel(t, { ...PASSAGES[0].entry, note: 'It marks the start, before a change.' });
+  const ui = runPage();
+  ui.act('expand');
+  ui.act('demo');
+  ui.act('accept');
+  await tick();
+  ui.act('startRecall');
+  ui.act('demoRecall');
+  ui.act('accept');
+  ui.act('nextRecall');
+  ui.act('cue');
+  const { body, kicker, status } = ui.data;
+  const practice = ui.practice;
+  const attemptCount = practice.attempts;
+  ui.act('askPhrase');
+  assert.equal(ui.data.title, 'Ask about a word/phrase');
+  ui.capture('at first');
+  ui.act('accept');
+  await tick();
+  assert.deepEqual(prompts[0].context, { passage: PASSAGES[0].text });
+  assert.equal(ui.data.title, 'Meaning');
+  ui.act('helpNext');
+  assert.equal(ui.data.body, PASSAGES[0].entry.scene);
+  ui.act('saveHelp');
+  assert.ok(ui.cards.some(({ term }) => term === 'at first'));
+  assert.equal(ui.actions[0].id, 'expandSaved');
+  ui.back();
+  assert.equal(ui.data.title, 'When to use it');
+  ui.act('returnHelp');
+  assert.equal(ui.practice, practice);
+  assert.equal(practice.level, 2);
+  assert.equal(practice.attempts, attemptCount);
+  assert.deepEqual({ body: ui.data.body, kicker: ui.data.kicker, status: ui.data.status }, { body, kicker, status });
+});
+
+test('saved expressions generate a passage directly from saving or vocab review', async (t) => {
+  const passage = PASSAGES[0];
+  const prompts = mockModel(t, { ...passage.entry, text: passage.text, cue: passage.cue });
+  const ui = runPage();
+  ui.act('words');
+  ui.act('demo');
+  ui.act('accept');
+  await tick();
+  ui.act('saveReply');
+  ui.act('expandSaved');
+  await tick();
+  assert.equal(ui.data.title, 'Read the passage');
+  assert.equal(prompts[0].context.expression, SAMPLE_WORDS.term);
+  ui.back();
+  assert.equal(ui.data.title, 'Expression saved');
+  ui.back();
+  assert.equal(ui.data.title, 'Expression');
+
+  ui.act('home');
+  ui.act('review');
+  ui.act('reveal');
+  ui.act('expandCard');
+  await tick();
+  assert.equal(ui.data.title, 'Read the passage');
+  assert.equal(prompts[1].context.expression, SAMPLE_COACH.term);
+  ui.back();
+  assert.equal(ui.data.title, 'Answer');
+  ui.act('remember');
+  ui.act('home');
+  assert.equal(ui.actions[1].label, 'Vocab review · 1 due');
+});
+
+test('completing a topic practice round draws a different topic in the same filter', async (t) => {
+  const passage = PASSAGES[0];
+  const prompts = mockModel(t, { ...passage.entry, text: passage.text, cue: passage.cue });
+  const ui = runPage();
+  ui.act('topic');
+  ui.act('topicPart');
+  const first = ui.topic;
+  ui.act('useTopic');
+  ui.back();
+  assert.equal(ui.topic, first);
+  ui.act('useTopic');
+  ui.capture('I like to take photos in the evening.');
+  ui.act('accept');
+  await tick();
+  assert.equal(prompts[0].topic, first.text);
+  ui.act('startRecall');
+  ui.capture(passage.text);
+  ui.act('accept');
+  ui.act('nextRecall');
+  ui.capture(passage.text);
+  ui.act('accept');
+  ui.act('finishPractice');
+  assert.equal(ui.screen, 'topic');
+  assert.notEqual(ui.topic, first);
+  assert.equal(ui.topic.part, first.part);
+});
+
+test('top bar reads and updates battery, and ignores missing host support', async (t) => {
+  const battery = new EventTarget();
+  battery.level = 0.735;
+  const getBattery = Object.getOwnPropertyDescriptor(navigator, 'getBattery');
+  Object.defineProperty(navigator, 'getBattery', { configurable: true, value: async () => battery });
+  t.after(() => {
+    if (getBattery) Object.defineProperty(navigator, 'getBattery', getBattery);
+    else delete navigator.getBattery;
+  });
+  const ui = runPage();
+  await tick();
+  assert.equal(ui.data.battery, 'Battery 74%');
+  battery.level = 0;
+  battery.dispatchEvent(new Event('levelchange'));
+  assert.equal(ui.data.battery, 'Battery 0%');
+  ui.onUnload();
+  battery.level = 1;
+  battery.dispatchEvent(new Event('levelchange'));
+  assert.equal(ui.data.battery, 'Battery 0%');
+  Object.defineProperty(navigator, 'getBattery', { configurable: true, value: async () => { throw new Error('Unavailable'); } });
+  const withoutBattery = runPage();
+  await tick();
+  assert.equal(withoutBattery.data.battery, 'Battery —');
 });

@@ -14,12 +14,14 @@ export default { ...coachPage };
 <page>
   <view class="shell">
     <view class="header">
-      <text class="kicker">{{ kicker }}</text>
+      <view class="header-meta">
+        <text class="kicker">{{ kicker }}</text>
+        <text class="battery">{{ battery }}</text>
+      </view>
       <text class="title">{{ title }}</text>
     </view>
     <view class="main">
       <text class="{{ compact ? 'message compact' : 'message' }}" ink:for="{{ displayLines }}" ink:key="id">{{ item.text }}</text>
-      <input ink:if="{{ typing }}" class="entry" value="{{ draft }}" placeholder="{{ placeholder }}" maxLength="420" bindinput="setDraft" />
     </view>
     <view class="controls">
       <view class="row" ink:for="{{ rows }}" ink:for-item="row" ink:key="id">
@@ -48,10 +50,22 @@ export default { ...coachPage };
   border-bottom: 1px solid #40ff5e61;
   padding-bottom: 8px;
 }
-.kicker {
+.header-meta {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.kicker, .battery {
   color: #40ff5eba;
   font-size: 15px;
   line-height: 19px;
+}
+.kicker {
+  flex: 1;
+}
+.battery {
+  margin-left: 8px;
 }
 .title {
   color: #40ff5e;
@@ -74,16 +88,6 @@ export default { ...coachPage };
 .message.compact {
   font-size: 19px;
   line-height: 22px;
-}
-.entry {
-  box-sizing: border-box;
-  width: 100%;
-  height: 34px;
-  color: #40ff5e;
-  border: 0px solid transparent;
-  margin-top: 10px;
-  padding: 0;
-  font-size: 18px;
 }
 .controls {
   display: flex;
